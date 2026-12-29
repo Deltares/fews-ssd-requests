@@ -100,7 +100,7 @@ export class SchematicStatusDisplay {
     if (!this.el.isConnected) return
     const interrupted = this.interruptedRequest
     this.interruptedRequest = undefined
-    if (interrupted && interrupted.src === this.src) void this.startRequest(interrupted.cache)
+    if (this.src && interrupted?.src === this.src) void this.startRequest(interrupted.cache)
     else this.loadChangedSrc()
   }
 
@@ -225,7 +225,7 @@ export class SchematicStatusDisplay {
     const { endPoint, panelId } = parseSrc(src)
     const ssdProvider = new SsdWebserviceProvider(endPoint, {
       // The function can be replaced between two requests
-      transformRequestFn: async request => this.transformRequestFn ? this.transformRequestFn(request) : request
+      transformRequestFn: request => this.transformRequestFn?.(request) ?? Promise.resolve(request)
     })
     return { panelId, ssdProvider, svg: await ssdProvider.getSvg(src, options) }
   }

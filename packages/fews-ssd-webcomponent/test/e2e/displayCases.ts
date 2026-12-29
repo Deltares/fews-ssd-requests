@@ -67,7 +67,7 @@ export function describeDisplay(name: string, define: () => unknown): void {
     /** Time for everything that should not happen */
     const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
-    const shown = () => Array.from(display.children, child => child.getAttribute('data-name'))
+    const shown = () => Array.from(display.children, child => (child as SVGElement).dataset.name)
     const typesOf = () => events.map(event => event.type)
 
     async function mount(src?: string) {
@@ -465,7 +465,8 @@ export function describeDisplay(name: string, define: () => unknown): void {
         await settle()
 
         const urls = calls.slice(1).map(call => new URL(call.request.url))
-        expect(urls.map(url => url.origin + url.pathname)).toEqual(Array(2).fill('https://ssd.example.com/ssd-test/rest/ssd'))
+        const endPoint = 'https://ssd.example.com/ssd-test/rest/ssd'
+        expect(urls.map(url => url.origin + url.pathname)).toEqual([endPoint, endPoint])
         expect(urls.map(url => url.searchParams.get('action'))).toEqual(['LEFTSINGLECLICK', 'WEBOCDASHBOARD'])
       })
 
@@ -477,7 +478,8 @@ export function describeDisplay(name: string, define: () => unknown): void {
         calls[0].answer(answer('SELECT_TOPOLOGY_NODE_BY_ID'))
         await settle()
 
-        expect(typesOf().sort()).toEqual(['action', 'actionError', 'selectTopologyNode'])
+        expect(events).toHaveLength(3)
+        expect(new Set(typesOf())).toEqual(new Set(['action', 'actionError', 'selectTopologyNode']))
         const failed = events.find(event => event.type === 'actionError')!
         expect(failed.detail).toMatchObject({ panelId: 'a', objectId: 'a-gate', clickType: 'WEBOCDASHBOARD' })
         const done = events.find(event => event.type === 'action')!
