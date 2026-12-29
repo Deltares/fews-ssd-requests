@@ -5,8 +5,12 @@ export class SvgElementParser implements ResponseParser<SVGElement> {
         const parser = new DOMParser();
         const text = await response.text()
         const svgDoc = parser.parseFromString(text, "text/xml");
-        const element = svgDoc.querySelector<SVGElement>('svg')
-        if ( element === null) throw new Error('respsonse does not contain a svg')
-        return element
+        // Browsers can keep the part of the document before the error, which
+        // would be a drawing that is not complete
+        if (svgDoc.querySelector('parsererror')) throw new Error('response is not valid XML')
+        // Not a svg somewhere in the document, like the logo on a login page
+        const element = svgDoc.documentElement
+        if (element?.localName !== 'svg') throw new Error('response is not a svg')
+        return element as unknown as SVGElement
     }
 }
