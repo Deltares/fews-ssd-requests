@@ -22,6 +22,17 @@ import {
   SsdGetCapabilitiesResponse,
 } from "./response/index.js";
 
+export interface GetSvgOptions {
+  /** Cancels the request */
+  signal?: AbortSignal;
+  /**
+   * How the request uses the cache of the browser, for example "reload" to
+   * always get the drawing from the server. This is not a request header of the
+   * page, so it does not cause a CORS preflight.
+   */
+  cache?: RequestCache;
+}
+
 export class SsdWebserviceProvider {
   private readonly _ssdUrl: string;
   private readonly _piUrl: string;
@@ -29,6 +40,7 @@ export class SsdWebserviceProvider {
   private readonly PI_ENDPOINT = "";
   private readonly piWebservice: PiRestService;
   private readonly ssdWebservice: PiRestService;
+  private readonly transformRequestFn?: TransformRequestFunction;
 
   /**
    * Constructor for SsdWebserviceProvider
@@ -48,6 +60,7 @@ export class SsdWebserviceProvider {
     }
     this._ssdUrl = url + this.SSD_ENDPOINT;
     this._piUrl = url + this.PI_ENDPOINT;
+    this.transformRequestFn = options.transformRequestFn;
     this.piWebservice = new PiRestService(
       this._piUrl,
       options.transformRequestFn
@@ -58,15 +71,43 @@ export class SsdWebserviceProvider {
     );
   }
 
-  public async getSvg(url: string): Promise<SVGElement> {
+  /**
+   * Retrieve the drawing of an SSD panel
+   *
+   * @param url the complete url of the drawing
+   * @param {Object} [options] Optional request options
+   * @param {AbortSignal} [options.signal] Cancels the request
+   * @param {RequestCache} [options.cache] How the request uses the cache of the browser
+   */
+  public async getSvg(
+    url: string,
+    options: GetSvgOptions = {}
+  ): Promise<SVGElement> {
     const requestOptions = new RequestOptions();
     requestOptions.relativeUrl = false;
-    const svgResponse = await this.ssdWebservice.getDataWithParser(
+    const webservice = new PiRestService(this._ssdUrl, (request) =>
+      this.transformSvgRequest(request, options)
+    );
+    const svgResponse = await webservice.getDataWithParser(
       url,
       requestOptions,
       new SvgElementParser()
     );
     return svgResponse.data;
+  }
+
+  private async transformSvgRequest(
+    request: Request,
+    { signal, cache }: GetSvgOptions
+  ): Promise<Request> {
+    // The signal comes first: a transform function can set a signal of its own.
+    // The cache mode comes last: a transform function can make a new request.
+    const cancellable = signal ? new Request(request, { signal }) : request;
+    const transformed = this.transformRequestFn
+      ? await this.transformRequestFn(cancellable)
+      : cancellable;
+    signal?.throwIfAborted();
+    return cache ? new Request(transformed, { cache }) : transformed;
   }
 
   /**

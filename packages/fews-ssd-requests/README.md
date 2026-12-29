@@ -89,6 +89,10 @@ Provider methods:
 * ```urlForActions (panelId: string, objectId: string, action: ActionClickType, timeZero?: string, options?: ActionOptionType[]): string```
   - takes a panel id and an object id, action type and timeZero and options
   - returns the url to the SSD actions associated with that panel/object
+* ```getSvg (url: string, options?: GetSvgOptions): Promise<SVGElement>```
+  - takes the complete url of an SSD panel
+  - `options.signal` (an `AbortSignal`) cancels the request, `options.cache` (a `RequestCache`, for example `'reload'`) sets how the browser cache is used
+  - returns the SVG element. Fails when the response is not valid XML, or when its root element is not an SVG
 * ```getAction (panelId: string, objectId: string, action: ActionClickType ='LEFTSINGLECLICK', timeZero?: string, options?: ActionOptionType[]): Promise<Action>```
   - takes a panel id and an object id, action type and timeZero and options
   - returns the SSD actions associated with that panel/object
