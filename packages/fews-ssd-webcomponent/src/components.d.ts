@@ -5,10 +5,16 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
+import { SchematicStatusDisplayActionError, SchematicStatusDisplayLoadError } from "./components/schematic-status-display/schematic-status-display";
+export { SchematicStatusDisplayActionError, SchematicStatusDisplayLoadError } from "./components/schematic-status-display/schematic-status-display";
 export namespace Components {
     interface SchematicStatusDisplay {
         /**
-          * The url to fetch the schematic status display svg
+          * Loads the drawing of the same `src` again, from the server and not from the cache of the browser. The current drawing is shown until the new one replaces it. The promise never rejects: it resolves after the `load` or `loadError` event, or when the request is replaced by a newer one.
+         */
+        "refresh": () => Promise<void>;
+        /**
+          * The url to fetch the schematic status display svg. Without a url there is no drawing.
          */
         "src": string;
         /**
@@ -17,8 +23,24 @@ export namespace Components {
         "transformRequestFn"?: (request: Request) => Promise<Request>;
     }
 }
+export interface SchematicStatusDisplayCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLSchematicStatusDisplayElement;
+}
 declare global {
+    interface HTMLSchematicStatusDisplayElementEventMap {
+        "loadError": SchematicStatusDisplayLoadError;
+        "actionError": SchematicStatusDisplayActionError;
+    }
     interface HTMLSchematicStatusDisplayElement extends Components.SchematicStatusDisplay, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLSchematicStatusDisplayElementEventMap>(type: K, listener: (this: HTMLSchematicStatusDisplayElement, ev: SchematicStatusDisplayCustomEvent<HTMLSchematicStatusDisplayElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLSchematicStatusDisplayElementEventMap>(type: K, listener: (this: HTMLSchematicStatusDisplayElement, ev: SchematicStatusDisplayCustomEvent<HTMLSchematicStatusDisplayElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
     }
     var HTMLSchematicStatusDisplayElement: {
         prototype: HTMLSchematicStatusDisplayElement;
@@ -31,7 +53,15 @@ declare global {
 declare namespace LocalJSX {
     interface SchematicStatusDisplay {
         /**
-          * The url to fetch the schematic status display svg
+          * The action of a clicked element could not be loaded. A click asks for more than one click type, so there can be one event for each `clickType`.
+         */
+        "onActionError"?: (event: SchematicStatusDisplayCustomEvent<SchematicStatusDisplayActionError>) => void;
+        /**
+          * The drawing of `src` could not be loaded: an HTTP error, no connection, or an answer that is not an SVG. The previous drawing, if any, is still shown. Not dispatched for a request that was replaced by a newer one.
+         */
+        "onLoadError"?: (event: SchematicStatusDisplayCustomEvent<SchematicStatusDisplayLoadError>) => void;
+        /**
+          * The url to fetch the schematic status display svg. Without a url there is no drawing.
          */
         "src"?: string;
         /**
@@ -39,15 +69,20 @@ declare namespace LocalJSX {
          */
         "transformRequestFn"?: (request: Request) => Promise<Request>;
     }
+
+    interface SchematicStatusDisplayAttributes {
+        "src": string;
+    }
+
     interface IntrinsicElements {
-        "schematic-status-display": SchematicStatusDisplay;
+        "schematic-status-display": Omit<SchematicStatusDisplay, keyof SchematicStatusDisplayAttributes> & { [K in keyof SchematicStatusDisplay & keyof SchematicStatusDisplayAttributes]?: SchematicStatusDisplay[K] } & { [K in keyof SchematicStatusDisplay & keyof SchematicStatusDisplayAttributes as `attr:${K}`]?: SchematicStatusDisplayAttributes[K] } & { [K in keyof SchematicStatusDisplay & keyof SchematicStatusDisplayAttributes as `prop:${K}`]?: SchematicStatusDisplay[K] };
     }
 }
 export { LocalJSX as JSX };
 declare module "@stencil/core" {
     export namespace JSX {
         interface IntrinsicElements {
-            "schematic-status-display": LocalJSX.SchematicStatusDisplay & JSXBase.HTMLAttributes<HTMLSchematicStatusDisplayElement>;
+            "schematic-status-display": LocalJSX.IntrinsicElements["schematic-status-display"] & JSXBase.HTMLAttributes<HTMLSchematicStatusDisplayElement>;
         }
     }
 }
