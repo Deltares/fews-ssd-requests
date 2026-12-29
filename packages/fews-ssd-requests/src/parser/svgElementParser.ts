@@ -1,5 +1,7 @@
 import { ResponseParser } from "./responseParser.js";
 
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
+
 export class SvgElementParser implements ResponseParser<SVGElement> {
     async parse(response: any): Promise<SVGElement> {
         const parser = new DOMParser();
@@ -10,7 +12,8 @@ export class SvgElementParser implements ResponseParser<SVGElement> {
         if (svgDoc.querySelector('parsererror')) throw new Error('response is not valid XML')
         // Not a svg somewhere in the document, like the logo on a login page
         const element = svgDoc.documentElement
-        if (element?.localName !== 'svg') throw new Error('response is not a svg')
+        // Without the namespace it is not a drawing: nothing would be visible
+        if (element?.localName !== 'svg' || element.namespaceURI !== SVG_NAMESPACE) throw new Error('response is not a svg')
         return element as unknown as SVGElement
     }
 }

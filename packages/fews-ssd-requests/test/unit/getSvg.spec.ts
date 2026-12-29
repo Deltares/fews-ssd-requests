@@ -52,6 +52,39 @@ describe("getSvg", function () {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the settings of the transform function without a cache mode", async function () {
+    const provider = new SsdWebserviceProvider("https://example.com/rest", {
+      transformRequestFn: async (request) =>
+        new Request(request, {
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        }),
+    });
+    const { signal } = new AbortController();
+    await provider.getSvg(url, { signal }).catch(() => {});
+    expect(lastRequest().cache).toBe("no-store");
+    expect(lastRequest().referrerPolicy).toBe("no-referrer");
+  });
+
+  it("keeps the referrer policy with a cache mode", async function () {
+    const provider = new SsdWebserviceProvider("https://example.com/rest", {
+      transformRequestFn: async (request) =>
+        new Request(request, { referrerPolicy: "no-referrer" }),
+    });
+    await provider.getSvg(url, { cache: "reload" }).catch(() => {});
+    expect(lastRequest().cache).toBe("reload");
+    expect(lastRequest().referrerPolicy).toBe("no-referrer");
+  });
+
+  it("does not store what the transform function forbids to store", async function () {
+    const provider = new SsdWebserviceProvider("https://example.com/rest", {
+      transformRequestFn: async (request) =>
+        new Request(request, { cache: "no-store" }),
+    });
+    await provider.getSvg(url, { cache: "reload" }).catch(() => {});
+    expect(lastRequest().cache).toBe("no-store");
+  });
+
   it("keeps the cache mode and the headers of the transform function", async function () {
     const provider = new SsdWebserviceProvider("https://example.com/rest", {
       transformRequestFn: async () =>

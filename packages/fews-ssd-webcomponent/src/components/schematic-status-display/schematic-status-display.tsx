@@ -27,11 +27,18 @@ export interface SchematicStatusDisplayActionError {
   reason: unknown
 }
 
+/** For all of a request: the transform function, the answer and its content */
+const REQUEST_TIMEOUT_MS = 60_000
+
 interface DrawingRequest {
   src: string
-  cache: RequestCache
+  /** Only for a refresh. Otherwise the transform function decides. */
+  cache?: 'reload'
   controller: AbortController
-  done?: Promise<void>
+  timer?: ReturnType<typeof setTimeout>
+  /** Resolves when the request is drawn, failed or cancelled */
+  done: Promise<void>
+  finish: () => void
 }
 
 @Component({
@@ -52,7 +59,8 @@ export class SchematicStatusDisplay {
   @Prop() transformRequestFn?: (request: Request) => Promise<Request>
 
   /**
-   * The drawing of `src` could not be loaded: an HTTP error, no connection, or an answer that is not an SVG.
+   * The drawing of `src` could not be loaded: an HTTP error, no connection, no complete answer within
+   * 60 seconds (the `reason` is a `TimeoutError`), or an answer that is not an SVG.
    * The previous drawing, if any, is still shown. Not dispatched for a request that was replaced by a newer one.
    */
   @Event({ bubbles: false, composed: false, cancelable: false }) loadError: EventEmitter<SchematicStatusDisplayLoadError>
@@ -81,7 +89,8 @@ export class SchematicStatusDisplay {
   /**
    * Loads the drawing of the same `src` again, from the server and not from the cache of the browser.
    * The current drawing is shown until the new one replaces it. The promise never rejects: it resolves after
-   * the `load` or `loadError` event, or when the request is replaced by a newer one.
+   * the `load` or `loadError` event, or when the request is replaced by a newer one or the component is removed.
+   * During a refresh of the same `src` it waits for that one, so the drawing can be from just before this call.
    */
   @Method()
   async refresh(): Promise<void> {
@@ -125,22 +134,46 @@ export class SchematicStatusDisplay {
       this.drawing?.remove()
       this.drawing = undefined
     } else if (this.src !== this.requestedSrc) {
-      void this.startRequest('default')
+      void this.startRequest()
     }
   }
 
   private cancelRequest() {
-    this.request?.controller.abort()
+    const request = this.request
+    if (!request) return
+    this.releaseRequest(request)
+    request.controller.abort()
+    request.finish()
+  }
+
+  /** From here on, a late answer or failure of the request is ignored */
+  private releaseRequest(request: DrawingRequest) {
+    clearTimeout(request.timer)
     this.request = undefined
   }
 
-  private startRequest(cache: RequestCache): Promise<void> {
+  private startRequest(cache?: 'reload'): Promise<void> {
     this.cancelRequest()
-    const request: DrawingRequest = { src: this.src, cache, controller: new AbortController() }
+    let finish!: () => void
+    const done = new Promise<void>(resolve => { finish = resolve })
+    const request: DrawingRequest = { src: this.src, cache, controller: new AbortController(), done, finish }
     this.request = request
     this.requestedSrc = request.src
-    request.done = this.loadSvg(request)
-    return request.done
+    request.timer = setTimeout(() => {
+      const reason = new DOMException('no complete answer in time', 'TimeoutError')
+      this.failRequest(request, reason)
+      request.controller.abort(reason)
+    }, REQUEST_TIMEOUT_MS)
+    void this.loadSvg(request)
+    return done
+  }
+
+  private failRequest(request: DrawingRequest, reason: unknown) {
+    if (this.request !== request) return
+    this.releaseRequest(request)
+    const response = (reason as Error | undefined)?.cause
+    this.loadError.emit({ src: request.src, reason, status: response instanceof Response ? response.status : undefined })
+    request.finish()
   }
 
   private getClickRequest(element: SVGElement | HTMLElement, clickType: ClickType): ActionRequest {
@@ -211,17 +244,15 @@ export class SchematicStatusDisplay {
       this.panelId = panelId
       this.ssdProvider = ssdProvider
     } catch (reason) {
-      if (this.request !== request) return
-      this.request = undefined
-      const response = (reason as Error | undefined)?.cause
-      this.loadError.emit({ src, reason, status: response instanceof Response ? response.status : undefined })
+      this.failRequest(request, reason)
       return
     }
-    this.request = undefined
+    this.releaseRequest(request)
     this.el.dispatchEvent(new CustomEvent('load', { detail: { src } }))
+    request.finish()
   }
 
-  private async fetchSvg(src: string, options: { cache: RequestCache, signal: AbortSignal }) {
+  private async fetchSvg(src: string, options: { cache?: RequestCache, signal: AbortSignal }) {
     const { endPoint, panelId } = parseSrc(src)
     const ssdProvider = new SsdWebserviceProvider(endPoint, {
       // The function can be replaced between two requests
@@ -232,11 +263,20 @@ export class SchematicStatusDisplay {
 
   private draw(svg: SVGElement) {
     const previous = this.el.children[0]
-    this.el.insertBefore(svg, previous ?? null)
-    // In the same task, so there is never a frame with two drawings or without one
+    // All in the same task, so there is never a frame with two drawings or without one
+    try {
+      // A host can restore styles that its Content Security Policy blocked in insertBefore, so prepare the drawing after it
+      this.el.insertBefore(svg, previous ?? null)
+      this.prepare(svg)
+    } catch (reason) {
+      svg.remove()
+      throw reason
+    }
     previous?.remove()
     this.drawing = svg
+  }
 
+  private prepare(svg: SVGElement) {
     const initialWidth = svg.getAttribute('width')
     const initialHeight = svg.getAttribute('height')
     svg.setAttribute('width', '100%')
