@@ -436,8 +436,8 @@ export function describeDisplay(name: string, define: () => unknown): void {
       })
 
       it.each([
-        ['replaced', () => void (display.src = base + 'b')],
-        ['cancelled without a src', () => void (display.src = undefined as unknown as string)],
+        ['replaced', () => { display.src = base + 'b' }],
+        ['cancelled without a src', () => { display.src = undefined as unknown as string }],
         ['removed', () => display.remove()],
       ])('resolves a refresh that is %s, without a later event', async (_, end) => {
         await mountWithDrawing()
