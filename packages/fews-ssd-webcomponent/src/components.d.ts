@@ -10,7 +10,7 @@ export { SchematicStatusDisplayActionError, SchematicStatusDisplayLoadError } fr
 export namespace Components {
     interface SchematicStatusDisplay {
         /**
-          * Loads the drawing of the same `src` again, from the server and not from the cache of the browser. The current drawing is shown until the new one replaces it. The promise never rejects: it resolves after the `load` or `loadError` event, or when the request is replaced by a newer one.
+          * Loads the drawing of the same `src` again, from the server and not from the cache of the browser. The current drawing is shown until the new one replaces it. The promise never rejects: it resolves after the `load` or `loadError` event, or when the request is replaced by a newer one or the component is removed. During a refresh of the same `src` it waits for that one, so the drawing can be from just before this call.
          */
         "refresh": () => Promise<void>;
         /**
@@ -57,7 +57,7 @@ declare namespace LocalJSX {
          */
         "onActionError"?: (event: SchematicStatusDisplayCustomEvent<SchematicStatusDisplayActionError>) => void;
         /**
-          * The drawing of `src` could not be loaded: an HTTP error, no connection, or an answer that is not an SVG. The previous drawing, if any, is still shown. Not dispatched for a request that was replaced by a newer one.
+          * The drawing of `src` could not be loaded: an HTTP error, no connection, no complete answer within 60 seconds (the `reason` is a `TimeoutError`), or an answer that is not an SVG. The previous drawing, if any, is still shown. Not dispatched for a request that was replaced by a newer one.
          */
         "onLoadError"?: (event: SchematicStatusDisplayCustomEvent<SchematicStatusDisplayLoadError>) => void;
         /**

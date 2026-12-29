@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 /** A request of the component, which the test answers when it wants */
 interface Call {
   request: Request
-  answer: (body: string, init?: ResponseInit) => void
+  answer: (body: BodyInit, init?: ResponseInit) => void
   fail: () => void
 }
 
@@ -11,6 +11,9 @@ interface Received {
   type: string
   detail: Record<string, unknown>
 }
+
+// The tests of the time limit replace the timers of the page
+const realSetTimeout = globalThis.setTimeout.bind(globalThis)
 
 const base = 'https://example.com/rest/ssd?request=GetDisplay&ssd='
 const eventTypes = ['load', 'loadError', 'action', 'actionError', 'selectTopologyNode']
@@ -57,6 +60,7 @@ export function describeDisplay(name: string, define: () => unknown): void {
     })
 
     afterEach(async () => {
+      vi.useRealTimers()
       display.remove()
       await settle()
       window.removeEventListener('unhandledrejection', onRejection)
@@ -65,7 +69,7 @@ export function describeDisplay(name: string, define: () => unknown): void {
     })
 
     /** Time for everything that should not happen */
-    const settle = () => new Promise(resolve => setTimeout(resolve, 20))
+    const settle = () => new Promise(resolve => realSetTimeout(resolve, 20))
 
     const shown = () => Array.from(display.children, child => (child as SVGElement).dataset.name)
     const typesOf = () => events.map(event => event.type)
@@ -194,6 +198,9 @@ export function describeDisplay(name: string, define: () => unknown): void {
         ['a page with a logo', `<html xmlns="http://www.w3.org/1999/xhtml"><body>${drawing('logo')}</body></html>`],
         ['half a drawing', drawing('half').slice(0, -10)],
         ['nothing', ''],
+        ['an svg without its namespace', '<svg width="4" height="2"/>'],
+        // An element that is not of SVG has no style, so it cannot become clickable
+        ['a drawing that cannot be prepared', drawing('odd').replace('</svg>', '<gate xmlns="" fews:click="true"/></svg>')],
       ])('keeps the drawing when the answer is %s', async (_, body) => {
         await mountWithDrawing()
         display.src = base + 'b'
@@ -308,7 +315,9 @@ export function describeDisplay(name: string, define: () => unknown): void {
 
       it('waits for a refresh that is not ready yet', async () => {
         await mountWithDrawing()
-        const refreshes = [display.refresh(), display.refresh()]
+        const refreshes = [display.refresh()]
+        await settle()
+        refreshes.push(display.refresh())
         await settle()
         expect(calls).toHaveLength(1)
         calls[0].answer(drawing('newer'))
@@ -339,6 +348,113 @@ export function describeDisplay(name: string, define: () => unknown): void {
         await display.refresh()
         expect(calls).toEqual([])
         expect(events).toEqual([])
+      })
+    })
+
+    describe('settings of the transform function', () => {
+      it('keeps all of them for a normal load', async () => {
+        display.transformRequestFn = async request => new Request(request, { cache: 'no-store', referrerPolicy: 'no-referrer' })
+        await mount(base + 'a')
+
+        expect(calls[0].request.cache).toBe('no-store')
+        expect(calls[0].request.referrerPolicy).toBe('no-referrer')
+      })
+
+      it('keeps the others for a refresh', async () => {
+        await mountWithDrawing()
+        display.transformRequestFn = async request => new Request(request, { referrerPolicy: 'no-referrer', credentials: 'include' })
+        void display.refresh()
+        await settle()
+
+        expect(calls[0].request.cache).toBe('reload')
+        expect(calls[0].request.referrerPolicy).toBe('no-referrer')
+        expect(calls[0].request.credentials).toBe('include')
+      })
+    })
+
+    describe('a request without an answer', () => {
+      const useFakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      /** Whether the promises are settled, without waiting for one that never does */
+      function follow(...promises: Promise<void>[]) {
+        const settled = promises.map(() => false)
+        promises.forEach((promise, index) => void promise.then(() => (settled[index] = true)))
+        return settled
+      }
+
+      const never = new Promise<never>(() => {})
+
+      it.each([
+        ['the server is silent', () => {}],
+        ['the content stalls', () => calls[0].answer(new ReadableStream())],
+        ['the transform function never settles', () => {}],
+      ])('ends once after 60 seconds when %s, also at the first load', async (name, stall) => {
+        const hangs = name.startsWith('the transform')
+        useFakeTimers()
+        if (hangs) display.transformRequestFn = () => never
+        await mount(base + 'a')
+        stall()
+        vi.advanceTimersByTime(58_000)
+        await settle()
+        expect(events).toEqual([])
+
+        vi.advanceTimersByTime(3_000)
+        await settle()
+        expect(events).toMatchObject([{ type: 'loadError', detail: { src: base + 'a', reason: { name: 'TimeoutError' } } }])
+        if (!hangs) expect(calls[0].request.signal.aborted).toBe(true)
+
+        // The next one is not blocked
+        calls.length = 0
+        display.transformRequestFn = undefined
+        const settled = follow(display.refresh())
+        await settle()
+        calls[0].answer(drawing('a'))
+        await settle()
+        vi.advanceTimersByTime(120_000)
+        await settle()
+        expect(settled).toEqual([true])
+        expect(shown()).toEqual(['a'])
+        expect(typesOf()).toEqual(['loadError', 'load'])
+      })
+
+      it('resolves every refresh that waits, and ignores an answer that is too late', async () => {
+        await mountWithDrawing()
+        useFakeTimers()
+        const first = follow(display.refresh())
+        await settle()
+        const second = follow(display.refresh())
+        await settle()
+        expect([first, second]).toEqual([[false], [false]])
+        vi.advanceTimersByTime(61_000)
+        await settle()
+        expect([first, second]).toEqual([[true], [true]])
+
+        calls[0].answer(drawing('late'))
+        await settle()
+        expect(shown()).toEqual(['a'])
+        expect(typesOf()).toEqual(['loadError'])
+      })
+
+      it.each([
+        ['replaced', () => void (display.src = base + 'b')],
+        ['cancelled without a src', () => void (display.src = undefined as unknown as string)],
+        ['removed', () => display.remove()],
+      ])('resolves a refresh that is %s, without a later event', async (_, end) => {
+        await mountWithDrawing()
+        useFakeTimers()
+        const settled = follow(display.refresh())
+        await settle()
+        end()
+        await settle()
+        expect(settled).toEqual([true])
+
+        // The request that replaced it, if any, is answered
+        calls[1]?.answer(drawing('b'))
+        await settle()
+        expect(vi.getTimerCount()).toBe(0)
+        vi.advanceTimersByTime(120_000)
+        await settle()
+        expect(typesOf()).not.toContain('loadError')
       })
     })
 

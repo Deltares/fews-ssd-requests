@@ -28,7 +28,8 @@ export interface GetSvgOptions {
   /**
    * How the request uses the cache of the browser, for example "reload" to
    * always get the drawing from the server. This is not a request header of the
-   * page, so it does not cause a CORS preflight.
+   * page, so it does not cause a CORS preflight. Without it, the cache mode of
+   * the transform function is used. A "no-store" of that function always stays.
    */
   cache?: RequestCache;
 }
@@ -102,12 +103,16 @@ export class SsdWebserviceProvider {
   ): Promise<Request> {
     // The signal comes first: a transform function can set a signal of its own.
     // The cache mode comes last: a transform function can make a new request.
+    // Without one, the request of the transform function stays as it is.
     const cancellable = signal ? new Request(request, { signal }) : request;
     const transformed = this.transformRequestFn
       ? await this.transformRequestFn(cancellable)
       : cancellable;
     signal?.throwIfAborted();
-    return cache ? new Request(transformed, { cache }) : transformed;
+    if (!cache || transformed.cache === "no-store") return transformed;
+    // A request that is made with other options forgets only its referrer
+    const { referrer, referrerPolicy } = transformed;
+    return new Request(transformed, { cache, referrer, referrerPolicy });
   }
 
   /**
